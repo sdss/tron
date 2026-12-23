@@ -30,6 +30,18 @@ class ActorNub(CoreNub):
 
         CoreNub.__init__(self, poller, **argv)
 
+        # The actor config can ask for commands to be identified with the ID sent by
+        # the commander (e.g. hal.hal) instead of the name of its connection (e.g.
+        # client.v3). Only for encoders that send the commander at all.
+        actorsCfg = Misc.cfg.get(g.location, 'actors', {})
+        if actorsCfg.get(self.name, {}).get('sendCommanderCID', False):
+            if getattr(self.encoder, 'sendCmdr', False):
+                self.encoder.sendCmdrCID = True
+            else:
+                Misc.log('ActorNub.init',
+                         'ignoring sendCommanderCID: %s does not send the commander' %
+                         (self.name))
+
         # Options:
         self.grabCID = argv.get('grabCID', False)
         self.initCmds = argv.get('initCmds', [])
@@ -62,6 +74,30 @@ class ActorNub(CoreNub):
 
     def __str__(self):
         return 'ActorNub(%s, cid=%s, mid=%s)' % (self.ID, self.cid, self.mid)
+
+    def ioshutdown(self, **argv):
+        """ Close the connection and fail the commands that can no longer finish. """
+
+        CoreNub.ioshutdown(self, **argv)
+        self.failPendingCommands()
+
+    def failPendingCommands(self):
+        """ Fail all the unfinished commands that we have sent to the actor. """
+
+        # Forget the commands before failing them, so that each one is failed only
+        # once even if we get called again.
+        pending = list(self.ourCommands.values())
+        self.ourCommands.clear()
+        self.liveCommands.clear()
+
+        reason = 'NoTarget=%s' % Misc.qstr(
+            'the target named %s disconnected before the command finished' % (self.name))
+
+        for cmd in pending:
+            try:
+                cmd.fail(reason, src='hub')
+            except Exception as e:
+                Misc.tback('ActorNub.failPendingCommands', e)
 
     def connected(self):
         """ Optionally send a list of commands after the connection has been established.

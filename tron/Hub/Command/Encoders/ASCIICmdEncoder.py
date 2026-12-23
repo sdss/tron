@@ -1,8 +1,14 @@
 __all__ = ['ASCIICmdEncoder']
 
+import re
+
 from tron import Misc
 
 from .CommandEncoder import CommandEncoder
+
+
+# Commander IDs that actors can parse, as in CLU's parse_legacy_command.
+CMDR_ID_RE = re.compile(r'[a-z0-9]*\.[a-z0-9_\.]+', re.IGNORECASE)
 
 
 class ASCIICmdEncoder(CommandEncoder):
@@ -13,6 +19,12 @@ class ASCIICmdEncoder(CommandEncoder):
         useCID:    whether we can meaningfully specify the CID. Uses
                    0 for the CID if False. Default is True.
         useTarget: whether the name of the Actor should be included. Default is False.
+        sendCommander: whether to send the name of the commander's connection.
+                   Default is False.
+        sendCommanderCID: whether to send the commander ID of the command instead
+                   of the connection name. Falls back to the connection name if the
+                   ID is not of the form program.user (e.g. for the hub's own
+                   commands). Default is False.
     """
 
     def __init__(self, **argv):
@@ -33,9 +45,9 @@ class ASCIICmdEncoder(CommandEncoder):
         else:
             ids = '%s ' % (cmd.actorMid, )
 
-        if self.sendCmdrCID:
+        if self.sendCmdrCID and CMDR_ID_RE.fullmatch(str(cmd.cmdrCid)):
             cmdrInfo = '%s ' % (cmd.cmdrCid)
-        elif self.sendCmdr:
+        elif self.sendCmdr or self.sendCmdrCID:
             cmdrInfo = '%s ' % (cmd.cmdrName)
         else:
             cmdrInfo = ''
